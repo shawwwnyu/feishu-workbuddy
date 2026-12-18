@@ -100,20 +100,6 @@ class TestWorkBuddyAgents(unittest.TestCase):
         self.assertEqual(r2.agent.id, "general")
         self.assertEqual(r2.reason, "default:general")
 
-    def test_build_codex_command_uses_agent_sandbox_and_prompt(self) -> None:
-        docs_agent = self.registry.get("docs")
-        cmd = lc.build_codex_command("创建页面", preset_name="deepseek", output_file="/tmp/out.txt", agent=docs_agent)
-        self.assertIn("--sandbox", cmd)
-        self.assertEqual(cmd[cmd.index("--sandbox") + 1], "danger-full-access")
-        self.assertEqual(cmd[cmd.index("--output-last-message") + 1], "/tmp/out.txt")
-        self.assertIn("文档沉淀助手", cmd[-1])
-        self.assertIn("创建页面", cmd[-1])
-
-        general_agent = self.registry.get("general")
-        cmd_gen = lc.build_codex_command("你好", preset_name="gpt", agent=general_agent)
-        self.assertEqual(cmd_gen[cmd_gen.index("--sandbox") + 1], "read-only")
-        self.assertNotIn("--profile", cmd_gen)
-
 
 class TestFeishuTools(unittest.TestCase):
     def test_normalize_wiki_url_and_markdown_blocks(self) -> None:

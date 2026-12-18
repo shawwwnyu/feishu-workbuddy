@@ -5,7 +5,7 @@
 
 ## 项目简介
 
-这个服务通过飞书长连接接收消息，默认直接调用模型 API + Function Calling 执行任务（秒级响应，无需冷启动 Codex CLI；也支持在 `agents/*.yaml` 中按需为编程类 Agent 配置 `runner: codex`），再回复飞书。长连接模式不需要公网回调地址、ngrok 或独立的 HTTP 事件服务。
+这个服务通过飞书长连接接收消息，直接调用 OpenAI 兼容模型 API + Function Calling 执行任务（秒级响应），再回复飞书。长连接模式不需要公网回调地址、ngrok 或独立的 HTTP 事件服务。
 
 ## 开发与启动
 
@@ -14,16 +14,16 @@ python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
 cp .env.example .env
-# 编辑 .env，填入飞书 App ID、App Secret 和 Codex 项目目录
+# 编辑 .env，填入飞书 App ID、App Secret 和模型 API 配置（LLM_API_BASE / INTERN_AI_API_KEY）
 ./bin/long-connection --model deepseek
 ```
 
 启动脚本默认会将共享存储 `.venv` 中的运行时依赖自动同步到本机高速盘缓存（默认 `/root/.cache/feishu-workbuddy-venv`，不可写时回退 `/tmp/feishu-workbuddy-venv`；若同步失败则自动回退项目 `.venv`，也可设 `WORKBUDDY_DISABLE_LOCAL_VENV=1` 强制走共享盘），配合按需轻量加载 `lark-oapi`，冷启动建连耗时约 1 秒。启动时可通过 `-m` / `--model` 指定模型档位（按优先级顺序）：
 
-- `deepseek`（默认，第一选择）：使用 `~/.codex/deepseek.config.toml` + `deepseek-v4.1-flash-1017-3rd`
-- `sage`（第二选择）：使用 `~/.codex/sage.config.toml` + `Sage-S2.1-Flash`
-- `gpt`（第三选择）：使用 Codex 默认 OpenAI 配置 + `gpt-6-astra`
-- `glm`：使用 `glm-5.3-flash-3rd-saier`
+- `deepseek`（默认，第一选择）：使用 `DEEPSEEK_MODEL`（默认 `deepseek-v4.1-flash-1017-3rd`）
+- `sage`（第二选择）：使用 `SAGE_MODEL`（默认 `Sage-S2.1-Flash`）
+- `gpt`（第三选择）：使用 `GPT_MODEL`（默认 `gpt-6-astra`）
+- `glm`：使用 `GLM_MODEL`（默认 `glm-5.3-flash-3rd-saier`）
 
 示例：
 
@@ -192,48 +192,14 @@ cp .env.example .env
 .venv/bin/python tools/feishu_auth.py status
 ```
 
-### 登录 Codex
+### 模型 API 配置
 
-在运行服务的同一台机器执行：
+在 `.env` 中配置兼容 OpenAI Chat Completions 的接口地址与密钥即可：
 
-```bash
-codex login
-codex exec -C /path/to/project "回复：Codex 已连接"
-```
-
-首次登录需要按提示完成浏览器授权。`CODEX_PROFILE` 和 `CODEX_MODEL` 可选，分别用于指定 Codex profile（对应 `~/.codex/<name>.config.toml`）和执行模型；`CODEX_TIMEOUT_SECONDS` 和 `MAX_WORKERS` 分别控制单个任务超时和并发数。服务使用 Codex 临时会话，避免复用历史会话带来的额外启动开销。`MAX_CARD_TEXT` 控制卡片正文长度，`LOG_LEVEL` 控制日志级别。
-
-使用 Sage provider 时，服务会从 `SAGE_API_KEY` 环境变量读取密钥。
-
-### Sage-S2.1-Flash
-
-在 `~/.codex/config.toml` 追加：
-
-```toml
-model = "Sage-S2.1-Flash"
-model_provider = "sage"
-
-[model_providers.sage]
-name = "Sage"
-base_url = "https://api.example.com/v1"
-env_key = "SAGE_API_KEY"
-wire_api = "responses"
-
-[features]
-view_image = false
-```
-
-然后在启动服务前设置：
-
-```bash
-export SAGE_API_KEY='你的 Token'
-```
-
-测试：
-
-```bash
-codex exec -m Sage-S2.1-Flash "回复：Sage 已连接"
-```
+- `LLM_API_BASE`：模型接口地址（例如 `https://api.example.com/v1`）
+- `INTERN_AI_API_KEY`（或 `LLM_API_KEY` / `OPENAI_API_KEY`）：接口密钥
+- `LLM_TIMEOUT_SECONDS`、`MAX_WORKERS`：控制单次任务超时与并发数
+- `MAX_CARD_TEXT`、`LOG_LEVEL`：控制卡片正文长度与日志级别
 
 ## 代码结构
 

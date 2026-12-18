@@ -114,9 +114,9 @@ def configure_logging(
 
 APP_ID = os.environ["FEISHU_APP_ID"]
 APP_SECRET = os.environ["FEISHU_APP_SECRET"]
-PROJECT_DIR = os.environ.get("CODEX_PROJECT_DIR", str(BASE_DIR))
+PROJECT_DIR = os.environ.get("WORKBUDDY_PROJECT_DIR", str(BASE_DIR))
 ISOLATED_WORKDIR = Path(
-    os.environ.get("CODEX_ISOLATED_WORKDIR", str(BASE_DIR / "data" / "isolated_workdir"))
+    os.environ.get("WORKBUDDY_ISOLATED_WORKDIR", str(BASE_DIR / "data" / "isolated_workdir"))
 ).expanduser()
 AGENTS_DIR = Path(os.environ.get("WORKBUDDY_AGENTS_DIR", str(BASE_DIR / "agents")))
 SKILLS_DIR = Path(os.environ.get("WORKBUDDY_SKILLS_DIR", str(BASE_DIR / "skills")))
@@ -129,7 +129,7 @@ MEMORY_STORE = MemoryStore(PERMISSION_CONFIG.db_path)
 MEMORY_STORE.init()
 ACCESS_POLICY = AccessPolicy(PERMISSION_CONFIG, PERMISSION_STORE)
 PENDING_ATTACHMENTS = PendingAttachmentBuffer()
-CODEX_TIMEOUT = int(os.environ.get("CODEX_TIMEOUT_SECONDS", "600"))
+LLM_TIMEOUT = int(os.environ.get("LLM_TIMEOUT_SECONDS", "600"))
 MAX_WORKERS = int(os.environ.get("MAX_WORKERS", "8"))
 CARD_WORKERS = int(os.environ.get("CARD_WORKERS", "4"))
 ACK_EMOJI = os.environ.get("THINKING_EMOJI", "THINKING")
@@ -154,7 +154,7 @@ MODEL_PRESETS: dict[str, dict[str, str | None]] = {
         "model": os.environ.get("GLM_MODEL", "glm-5.3-flash-3rd-saier"),
     },
 }
-DEFAULT_MODEL_PRESET = os.environ.get("CODEX_DEFAULT_PRESET", "deepseek")
+DEFAULT_MODEL_PRESET = os.environ.get("DEFAULT_MODEL_PRESET", "deepseek")
 ACTIVE_MODEL_PRESET = DEFAULT_MODEL_PRESET
 
 executor = concurrent.futures.ThreadPoolExecutor(max_workers=MAX_WORKERS)
@@ -1372,7 +1372,7 @@ def add_ack_reaction(message_id: str) -> None:
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Feishu long-connection bridge for Codex CLI"
+        description="Feishu long-connection bridge for WorkBuddy"
     )
     parser.add_argument(
         "-m",
@@ -1480,88 +1480,6 @@ def build_agent_prompt(
     )
 
 
-def build_codex_command(
-    prompt: str,
-    preset_name: str | None = None,
-    output_file: str | None = None,
-    agent: AgentSpec | None = None,
-    *,
-    workdir_override: str | None = None,
-    wiki_root_token: str | None = None,
-) -> list[str]:
-    selected = preset_name or (agent.model_preset if agent else None) or ACTIVE_MODEL_PRESET
-    if selected not in MODEL_PRESETS:
-        raise ValueError(
-            f"未知模型选项：{selected}，可选值：{', '.join(MODEL_PRESETS.keys())}"
-        )
-    preset = MODEL_PRESETS[selected]
-    sandbox = agent.sandbox if agent else "read-only"
-    if workdir_override:
-        workdir = workdir_override
-    elif agent and agent.workdir:
-        workdir = agent.workdir
-    elif agent and agent.isolated_workdir:
-        ISOLATED_WORKDIR.mkdir(parents=True, exist_ok=True)
-        workdir = str(ISOLATED_WORKDIR)
-    else:
-        workdir = PROJECT_DIR
-    command = [
-        "codex",
-        "exec",
-        "--ephemeral",
-        "--sandbox",
-        sandbox,
-        "--skip-git-repo-check",
-        "-c",
-        'model_reasoning_summary="none"',
-        "-C",
-        workdir,
-    ]
-    if output_file:
-        command.extend(["--output-last-message", output_file])
-    profile = preset.get("profile")
-    if profile:
-        command.extend(["--profile", profile])
-    model = preset.get("model")
-    if model:
-        command.extend(["--model", model])
-    command.append(
-        build_agent_prompt(prompt, agent, wiki_root_token=wiki_root_token)
-    )
-    return command
-
-
-def build_codex_env(
-    agent: AgentSpec | None,
-    *,
-    sender_open_id: str = "",
-    is_owner: bool = False,
-    wiki_root_token: str | None = None,
-    wiki_space_id: str | None = None,
-) -> dict[str, str]:
-    env = os.environ.copy()
-    if agent and agent.isolated_workdir:
-        for key in _SENSITIVE_ISOLATED_ENV_KEYS:
-            env.pop(key, None)
-    if sender_open_id:
-        env["FEISHU_CURRENT_USER_OPEN_ID"] = sender_open_id
-    else:
-        env.pop("FEISHU_CURRENT_USER_OPEN_ID", None)
-    if is_owner:
-        env["FEISHU_ALLOW_LEGACY_USER_TOKEN"] = "1"
-    else:
-        env["FEISHU_ALLOW_LEGACY_USER_TOKEN"] = "0"
-        env.pop("FEISHU_USER_TOKEN_FILE", None)
-    if wiki_root_token:
-        env["FEISHU_WIKI_ROOT_TOKEN"] = wiki_root_token
-        env["FEISHU_WIKI_ALLOWED_ROOT_TOKEN"] = wiki_root_token
-    else:
-        env.pop("FEISHU_WIKI_ALLOWED_ROOT_TOKEN", None)
-    if wiki_space_id:
-        env["FEISHU_WIKI_SPACE_ID"] = wiki_space_id
-    return env
-
-
 def match_confirm_keyword(agent: AgentSpec | None, prompt: str) -> str | None:
     if agent is None or not agent.confirm_keywords:
         return None
@@ -1570,52 +1488,6 @@ def match_confirm_keyword(agent: AgentSpec | None, prompt: str) -> str | None:
         if kw in lowered:
             return kw
     return None
-
-
-def run_codex(
-    prompt: str,
-    preset_name: str | None = None,
-    agent: AgentSpec | None = None,
-    *,
-    env: dict[str, str] | None = None,
-    wiki_root_token: str | None = None,
-) -> str:
-    fd, output_path = tempfile.mkstemp(prefix="codex-last-msg-", suffix=".txt")
-    os.close(fd)
-    try:
-        command = build_codex_command(
-            prompt,
-            preset_name=preset_name,
-            output_file=output_path,
-            agent=agent,
-            wiki_root_token=wiki_root_token,
-        )
-        result = subprocess.run(
-            command,
-            text=True,
-            capture_output=True,
-            stdin=subprocess.DEVNULL,
-            timeout=CODEX_TIMEOUT,
-            env=env,
-        )
-        if result.returncode != 0:
-            err = (result.stderr or result.stdout).strip()
-            raise RuntimeError(err or f"codex exited with {result.returncode}")
-
-        last_message = Path(output_path).read_text(encoding="utf-8", errors="replace")
-        raw_output = last_message.strip() or (result.stdout or "").strip()
-        output = _clean_final_output(raw_output)
-        logger.info(
-            "Codex completed successfully (agent=%s, output_chars=%d)",
-            agent.id if agent else "none",
-            len(output),
-        )
-        return output or "Codex 没有返回文本结果。"
-    finally:
-        try:
-            os.unlink(output_path)
-        except OSError:
-            pass
 
 
 def _is_retryable_model_fallback_error(exc: Exception) -> bool:
@@ -1655,75 +1527,61 @@ def run_agent(
     stop_requested=None,
     card_actions_out: list[dict] | None = None,
 ) -> str:
-    """Dispatch agent execution to direct LLM API (with backup-model fallback on 429/5xx) or Codex CLI."""
+    """Dispatch agent execution to direct LLM API (with backup-model fallback on 429/5xx)."""
     selected = preset_name or agent.model_preset or ACTIVE_MODEL_PRESET
-    if agent.runner == "api":
-        def _invoke_api(preset: str) -> str:
-            return run_api_agent(
-                prompt,
-                agent=agent,
-                preset_name=preset,
-                model_presets=MODEL_PRESETS,
-                sender_open_id=sender_open_id,
-                chat_id=chat_id,
-                chat_type=chat_type,
-                is_owner=is_owner,
-                is_chat_admin=is_chat_admin,
-                wiki_root_token=wiki_root_token,
-                wiki_space_id=wiki_space_id,
-                memory_store=memory_store,
-                conversation_history=conversation_history,
-                matched_skills=matched_skills,
-                attachments=attachments,
-                notify_callback=send_chat_card,
-                send_user_card_callback=send_user_notification,
-                pin_suggestion_callback=send_pin_kill_suggestion_card,
-                pin_running_callback=send_pin_running_card,
-                progress_callback=progress_callback,
-                stop_requested=stop_requested,
-                card_actions_out=card_actions_out,
-                timeout=CODEX_TIMEOUT,
-            )
 
-        try:
-            return _invoke_api(selected)
-        except TaskStopped:
+    def _invoke_api(preset: str) -> str:
+        return run_api_agent(
+            prompt,
+            agent=agent,
+            preset_name=preset,
+            model_presets=MODEL_PRESETS,
+            sender_open_id=sender_open_id,
+            chat_id=chat_id,
+            chat_type=chat_type,
+            is_owner=is_owner,
+            is_chat_admin=is_chat_admin,
+            wiki_root_token=wiki_root_token,
+            wiki_space_id=wiki_space_id,
+            memory_store=memory_store,
+            conversation_history=conversation_history,
+            matched_skills=matched_skills,
+            attachments=attachments,
+            notify_callback=send_chat_card,
+            send_user_card_callback=send_user_notification,
+            pin_suggestion_callback=send_pin_kill_suggestion_card,
+            pin_running_callback=send_pin_running_card,
+            progress_callback=progress_callback,
+            stop_requested=stop_requested,
+            card_actions_out=card_actions_out,
+            timeout=LLM_TIMEOUT,
+        )
+
+    try:
+        return _invoke_api(selected)
+    except TaskStopped:
+        raise
+    except Exception as api_exc:  # noqa: BLE001
+        fallback_preset = _pick_fallback_preset(selected)
+        if not (_is_retryable_model_fallback_error(api_exc) and fallback_preset):
             raise
-        except Exception as api_exc:  # noqa: BLE001
-            fallback_preset = _pick_fallback_preset(selected)
-            if not (_is_retryable_model_fallback_error(api_exc) and fallback_preset):
-                raise
-            if stop_requested and stop_requested():
-                raise TaskStopped from api_exc
-            logger.warning(
-                "Primary model preset=%s failed (agent=%s, err=%s); switching to fallback preset=%s",
-                selected,
-                agent.id,
-                str(api_exc).splitlines()[0][:180],
-                fallback_preset,
-            )
-            if progress_callback is not None:
-                try:
-                    progress_callback(f"主模型 {selected} 限流，已自动切换备用模型 {fallback_preset} 重试")
-                except Exception:
-                    logger.debug("progress_callback failed before model fallback", exc_info=True)
-            if card_actions_out is not None:
-                card_actions_out.clear()
-            return _invoke_api(fallback_preset)
-    env = build_codex_env(
-        agent,
-        sender_open_id=sender_open_id,
-        is_owner=is_owner,
-        wiki_root_token=wiki_root_token,
-        wiki_space_id=wiki_space_id,
-    )
-    return run_codex(
-        prompt,
-        preset_name=selected,
-        agent=agent,
-        env=env,
-        wiki_root_token=wiki_root_token,
-    )
+        if stop_requested and stop_requested():
+            raise TaskStopped from api_exc
+        logger.warning(
+            "Primary model preset=%s failed (agent=%s, err=%s); switching to fallback preset=%s",
+            selected,
+            agent.id,
+            str(api_exc).splitlines()[0][:180],
+            fallback_preset,
+        )
+        if progress_callback is not None:
+            try:
+                progress_callback(f"主模型 {selected} 限流，已自动切换备用模型 {fallback_preset} 重试")
+            except Exception:
+                logger.debug("progress_callback failed before model fallback", exc_info=True)
+        if card_actions_out is not None:
+            card_actions_out.clear()
+        return _invoke_api(fallback_preset)
 
 
 PROCESS_STARTED_AT = time.time()
@@ -2334,7 +2192,7 @@ def execute_confirmed_proposal(
     policy: AccessPolicy | None = None,
     registry=None,
 ) -> tuple[str, str, str]:
-    """Validate permissions, transition proposal, and run Codex if confirmed."""
+    """Validate permissions, transition proposal, and run agent if confirmed."""
     active_policy = policy or ACCESS_POLICY
     active_registry = registry or AGENT_REGISTRY
     if not actor_open_id or not active_policy.is_chat_admin(chat_id, actor_open_id):
@@ -3940,7 +3798,7 @@ def on_message(data) -> None:
         )
         return
     # Replies sent by this bot are delivered as events too. Ignore app
-    # senders, otherwise every reply would trigger another Codex run.
+    # senders, otherwise every reply would trigger another agent run.
     sender = getattr(event, "sender", None)
     if getattr(sender, "sender_type", None) == "app":
         return
@@ -4125,9 +3983,6 @@ def main(argv: list[str] | None = None) -> None:
     configure_logging()
     ACTIVE_MODEL_PRESET = args.model_preset
     preset = MODEL_PRESETS[ACTIVE_MODEL_PRESET]
-    needs_codex = any(a.runner == "codex" for a in AGENT_REGISTRY.all())
-    if needs_codex and not shutil.which("codex"):
-        raise RuntimeError("找不到 codex 命令，请先安装并完成 codex login")
     if not ACCESS_POLICY.has_configured_owners():
         logger.warning(
             "FEISHU_OWNER_OPEN_IDS is empty; all non-/whoami commands will be denied until configured."

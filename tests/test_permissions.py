@@ -489,12 +489,10 @@ class TestPermissionsScenarioB(unittest.TestCase):
         self.assertFalse(ok_docs)
         self.assertIn("未启用助手", msg_docs)
 
-    def test_isolated_workdir_and_env_sanitization(self) -> None:
+    def test_isolated_workdir_and_token_isolation(self) -> None:
         general = self.registry.get("general")
-        cmd = lc.build_codex_command("你好", preset_name="gpt", agent=general)
-        workdir = cmd[cmd.index("-C") + 1]
-        self.assertEqual(Path(workdir), lc.ISOLATED_WORKDIR)
-        self.assertNotEqual(Path(workdir).resolve(), BASE_DIR.resolve())
+        self.assertTrue(general.isolated_workdir)
+        self.assertNotEqual(Path(lc.ISOLATED_WORKDIR).resolve(), BASE_DIR.resolve())
 
         with mock.patch.dict(
             os.environ,
@@ -505,19 +503,6 @@ class TestPermissionsScenarioB(unittest.TestCase):
                 "FEISHU_OWNER_OPEN_IDS": "ou_owner",
             },
         ):
-            env_member = lc.build_codex_env(
-                general,
-                sender_open_id="ou_member",
-                is_owner=False,
-                wiki_root_token=None,
-            )
-            self.assertNotIn("FEISHU_APP_SECRET", env_member)
-            self.assertNotIn("FEISHU_USER_TOKEN_FILE", env_member)
-            self.assertNotIn("FEISHU_OWNER_OPEN_IDS", env_member)
-            self.assertEqual(env_member["INTERN_AI_API_KEY"], "llm-secret")
-            self.assertEqual(env_member["FEISHU_ALLOW_LEGACY_USER_TOKEN"], "0")
-            self.assertEqual(env_member["FEISHU_CURRENT_USER_OPEN_ID"], "ou_member")
-
             # Non-owner must not fall back to owner's legacy token file
             with mock.patch.dict(
                 os.environ,

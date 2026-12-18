@@ -91,8 +91,8 @@ def load_agents(agents_dir: str | Path) -> AgentRegistry:
         if access not in ("member", "admin", "owner"):
             raise ValueError(f"Invalid access level {access!r} in {path}: expected member/admin/owner")
         runner = str(raw.get("runner") or "api").strip().lower()
-        if runner not in ("api", "codex"):
-            raise ValueError(f"Invalid runner {runner!r} in {path}: expected api/codex")
+        if runner != "api":
+            raise ValueError(f"Invalid runner {runner!r} in {path}: expected 'api'")
         toolset = str(raw.get("toolset") or "none").strip().lower()
         specs.append(
             AgentSpec(
