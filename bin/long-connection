@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+PROJECT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+SHARED_PYTHON="$PROJECT_DIR/.venv/bin/python"
+
+if [[ ! -x "$SHARED_PYTHON" ]]; then
+  echo "未找到项目虚拟环境，请先运行：python3 -m venv .venv && .venv/bin/python -m pip install -r requirements.txt" >&2
+  exit 1
+fi
+
+PYTHON_BIN="$SHARED_PYTHON"
+if [[ "${WORKBUDDY_DISABLE_LOCAL_VENV:-0}" != "1" ]]; then
+  BOOTSTRAP_PY="$(readlink -f "$SHARED_PYTHON" 2>/dev/null || echo "$SHARED_PYTHON")"
+  if [[ ! -x "$BOOTSTRAP_PY" ]]; then
+    BOOTSTRAP_PY="$SHARED_PYTHON"
+  fi
+  if RESOLVED_PY="$("$BOOTSTRAP_PY" "$PROJECT_DIR/tools/sync_local_venv.py")" && [[ -n "$RESOLVED_PY" && -x "$RESOLVED_PY" ]]; then
+    PYTHON_BIN="$RESOLVED_PY"
+  fi
+fi
+
+exec "$PYTHON_BIN" "$PROJECT_DIR/long_connection.py" "$@"

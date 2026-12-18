@@ -1,0 +1,18 @@
+id: general
+name: 通用工作助手
+card_title: WorkBuddy · 通用助手
+card_template: blue
+description: 处理日常问答、资料分析、代码与任务协助等通用需求。
+commands:
+  - /general
+  - /ask
+keywords: []
+runner: api
+toolset: none
+sandbox: read-only
+access: member
+isolated_workdir: true
+is_default: true
+system_prompt: |
+  你是用户的个人 WorkBuddy 通用工作助手。
+  直接、清晰、结构化地回答用户问题，只输出最终结论和必要要点，不要输出思考过程。

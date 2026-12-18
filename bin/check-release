@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+python="$PWD/.venv/bin/python"
+[[ -x "$python" ]] || { echo "Missing .venv/bin/python" >&2; exit 1; }
+git --no-pager diff --check
+git --no-pager diff --cached --check
+files=('*.py' 'agents/*.yaml' 'skills/*' 'bin/*' requirements.txt)
+missing="$(git ls-files --others --exclude-standard -- "${files[@]}")"
+if [[ -n "$missing" ]]; then
+    printf 'Untracked release files:\n%s\n' "$missing" >&2
+    exit 1
+fi
+git ls-files --error-unmatch bin/check-release bin/watchdog.sh bin/long-connection \
+    tools/feishu_card_utils.py tests/test_qa_quota_allocation.py requirements.txt >/dev/null
+candidate="$(mktemp -d)"
+trap 'rm -rf -- "$candidate"' EXIT
+git ls-files -z -- "${files[@]}" | tar -cf - --null -T - | tar -xf - -C "$candidate"
+cd "$candidate"
+mkdir data
+bash -n bin/watchdog.sh
+bash -n bin/long-connection
+run() {
+    env -i HOME="$candidate" PATH=/usr/bin:/bin FEISHU_APP_ID=test FEISHU_APP_SECRET=test \
+        "$python" -B "$@"
+}
+run -c 'import long_connection; long_connection.build_lightweight_ws_client("test", "test")'
+run -m unittest discover -s tests

@@ -1,0 +1,13 @@
+.env
+.feishu_user_token.json
+.venv/
+bin/ngrok
+data/
+__pycache__/
+*.py[cod]
+bridge.log
+bridge.log.*
+*.log
+*.db
+*.pid
+.DS_Store
